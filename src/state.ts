@@ -142,7 +142,11 @@ export class ZenState {
     (this[field] as T[]) = Array.from(map.values());
   }
 
-  private mergeTransactions(incoming: Transaction[]): void {
+  /**
+   * Merge transactions from a response, or our own once the server has
+   * accepted them. One marked deleted leaves the live list.
+   */
+  mergeTransactions(incoming: Transaction[]): void {
     if (!incoming || incoming.length === 0) return;
 
     const map = new Map<string, Transaction>();

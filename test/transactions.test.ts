@@ -1452,3 +1452,160 @@ describe("update_transaction queued behind another exchange", () => {
     expect(state.findTransaction("tx-1")).toBeUndefined();
   });
 });
+
+describe("delete_transaction", () => {
+  const EXPENSE = makeTransaction({
+    id: "tx-expense",
+    outcome: 50,
+    outcomeAccount: "acc-checking",
+    incomeAccount: "acc-checking",
+    date: "2026-03-20",
+  });
+
+  const INCOME = makeTransaction({
+    id: "tx-income",
+    outcome: 0,
+    income: 3000,
+    outcomeAccount: "acc-checking",
+    incomeAccount: "acc-checking",
+    date: "2026-03-01",
+  });
+
+  function sentTransactions() {
+    return vi.mocked(api.diff).mock.calls.at(-1)![0].transaction!;
+  }
+
+  it("should mark the transaction deleted and drop it locally", async () => {
+    await setup({ transactions: [EXPENSE, INCOME] });
+
+    const result = await callTool("delete_transaction", { id: "tx-expense", confirm: true });
+
+    const text = getTextContent(result);
+    expect(result.isError).toBeFalsy();
+    expect(text).toContain("Transaction deleted");
+    expect(text).toContain("id: tx-expense");
+    expect(text).toContain("cannot be undone");
+    expect(sentTransactions()).toEqual([
+      { ...EXPENSE, deleted: true, changed: expect.any(Number) },
+    ]);
+    expect(sentTransactions()[0].changed).toBeGreaterThan(EXPENSE.changed);
+    expect(vi.mocked(api.diff).mock.calls.at(-1)![0]).not.toHaveProperty("deletion");
+    expect(state.findTransaction("tx-expense")).toBeUndefined();
+    expect(state.findTransaction("tx-income")).toBeDefined();
+    expect(state.serverTimestamp).toBe(1700000001);
+  });
+
+  it("should apply the rest of the server's response", async () => {
+    await setup({ transactions: [EXPENSE] });
+    vi.mocked(api.diff).mockResolvedValueOnce({
+      ...emptyDiff(1700000005),
+      account: [{ ...CHECKING, balance: 1050 }],
+    });
+
+    await callTool("delete_transaction", { id: "tx-expense", confirm: true });
+
+    expect(state.serverTimestamp).toBe(1700000005);
+    expect(state.accounts.find((a) => a.id === "acc-checking")?.balance).toBe(1050);
+  });
+
+  it("should delete several transactions in one request", async () => {
+    await setup({ transactions: [EXPENSE, INCOME] });
+
+    const result = await callTool("delete_transaction", {
+      id: ["tx-expense", "tx-income", "tx-expense"],
+      confirm: true,
+    });
+
+    expect(getTextContent(result)).toContain("2 transactions deleted");
+    expect(api.diff).toHaveBeenCalledTimes(1);
+    expect(sentTransactions().map((t) => t.id)).toEqual(["tx-expense", "tx-income"]);
+    expect(state.transactions).toHaveLength(0);
+  });
+
+  it("should report a transaction the server kept", async () => {
+    await setup({ transactions: [EXPENSE, INCOME] });
+    vi.mocked(api.diff).mockResolvedValueOnce({
+      ...emptyDiff(1700000005),
+      transaction: [{ ...EXPENSE, comment: "edited on the phone" }],
+    });
+
+    const result = await callTool("delete_transaction", {
+      id: ["tx-expense", "tx-income"],
+      confirm: true,
+    });
+
+    expect(result.isError).toBe(true);
+    const [kept, deleted] = getTextContent(result).split("Deleted:");
+    expect(kept).toContain("edited on the phone");
+    expect(kept).not.toContain("tx-income");
+    expect(deleted).toContain("tx-income");
+    expect(state.findTransaction("tx-expense")).toBeDefined();
+    expect(state.findTransaction("tx-income")).toBeUndefined();
+  });
+
+  it("should delete the version left by an edit queued before it", async () => {
+    await setup({ transactions: [EXPENSE] });
+    let release!: (resp: DiffResponse) => void;
+    vi.mocked(api.diff).mockImplementationOnce(
+      () => new Promise((resolve) => (release = resolve))
+    );
+
+    const edit = callTool("update_transaction", { id: "tx-expense", comment: "duplicate" });
+    await vi.waitFor(() => expect(api.diff).toHaveBeenCalledTimes(1));
+    const removal = callTool("delete_transaction", { id: "tx-expense", confirm: true });
+    // Give the call time to validate and queue its write
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(api.diff).toHaveBeenCalledTimes(1);
+    release(emptyDiff(1700000001));
+    await edit;
+
+    expect((await removal).isError).toBeFalsy();
+    expect(sentTransactions()[0]).toMatchObject({ comment: "duplicate", deleted: true });
+    expect(state.findTransaction("tx-expense")).toBeUndefined();
+  });
+
+  it("should refuse without confirm: true", async () => {
+    await setup({ transactions: [EXPENSE] });
+
+    const result = await callTool("delete_transaction", { id: "tx-expense", confirm: false });
+
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain("confirm: true");
+    expect(api.diff).not.toHaveBeenCalled();
+    expect(state.findTransaction("tx-expense")).toBeDefined();
+  });
+
+  it("should delete nothing when any id is unknown", async () => {
+    await setup({ transactions: [EXPENSE] });
+
+    const result = await callTool("delete_transaction", {
+      id: ["tx-expense", "tx-nope"],
+      confirm: true,
+    });
+
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain("tx-nope");
+    expect(api.diff).not.toHaveBeenCalled();
+    expect(state.findTransaction("tx-expense")).toBeDefined();
+  });
+
+  it("should keep the transaction locally when the API fails", async () => {
+    await setup({ transactions: [EXPENSE] });
+    vi.mocked(api.diff).mockRejectedValue(new Error("Network error"));
+
+    const result = await callTool("delete_transaction", { id: "tx-expense", confirm: true });
+
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain("Network error");
+    expect(state.findTransaction("tx-expense")).toBeDefined();
+  });
+
+  it("should error when not synced", async () => {
+    await setup({ synced: false });
+
+    const result = await callTool("delete_transaction", { id: "tx-expense", confirm: true });
+
+    expect(result.isError).toBe(true);
+    expect(getTextContent(result)).toContain("not synced");
+  });
+});
