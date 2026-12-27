@@ -155,6 +155,15 @@ export interface SuggestResponse {
   payee?: string | null;
 }
 
+/** Failures that usually pass on their own: rate limiting and a gateway between restarts. */
+const RETRY_STATUSES = [429, 502, 503, 504];
+const RETRY_DELAYS_MS = [500, 2000];
+/** If the server asks to wait longer than this, report the error instead. */
+const MAX_RETRY_AFTER_MS = 10_000;
+
+const MAYBE_SAVED =
+  "If this was a change, it may still have been saved: run sync_data and check before repeating it.";
+
 export class ZenMoneyAPI {
   private token: string;
   private timeoutMs: number;
@@ -164,36 +173,63 @@ export class ZenMoneyAPI {
     this.timeoutMs = timeoutMs;
   }
 
+  /**
+   * Repeats a request that failed for a passing reason. Sending the same body
+   * again is safe for writes too: every object in it carries its own id, so
+   * the server cannot take it for a second transaction. All attempts share one
+   * timeout, so the caller never waits much longer than for a single one.
+   */
   private async request<T>(path: string, body: unknown): Promise<T> {
-    try {
-      return await this.send<T>(path, body);
-    } catch (error) {
-      if (error instanceof Error && error.name === "TimeoutError") {
-        throw new Error(
-          `ZenMoney API did not answer within ${this.timeoutMs / 1000} s. If this was a change, it may still have been saved: run sync_data and check before repeating it.`
-        );
+    const signal = AbortSignal.timeout(this.timeoutMs);
+    // Whether some attempt may have been processed although it failed
+    let maybeSaved = false;
+
+    for (let attempt = 0; ; attempt++) {
+      let failure: string;
+      let delay: number | undefined = RETRY_DELAYS_MS[attempt];
+
+      try {
+        const response = await this.send(path, body, signal);
+        if (response.ok) return (await response.json()) as T;
+
+        failure = `ZenMoney API error ${response.status}: ${await response.text()}`;
+        if (response.status >= 500) maybeSaved = true;
+        if (!RETRY_STATUSES.includes(response.status)) {
+          delay = undefined;
+        } else if (delay !== undefined) {
+          delay = retryAfterMs(response) ?? delay;
+          if (delay > MAX_RETRY_AFTER_MS) delay = undefined;
+        }
+      } catch (error) {
+        if (error instanceof Error && error.name === "TimeoutError") {
+          throw new Error(
+            `ZenMoney API did not answer within ${this.timeoutMs / 1000} s. ${MAYBE_SAVED}`
+          );
+        }
+        // fetch reports a connection that failed or broke off as a TypeError
+        // with a cause; without one it did not like the request itself
+        if (!(error instanceof TypeError && error.cause)) throw error;
+        failure = `Connection to ZenMoney API failed: ${error.message}`;
+        maybeSaved = true;
       }
-      throw error;
+
+      if (delay === undefined) {
+        throw new Error(maybeSaved ? `${failure}. ${MAYBE_SAVED}` : failure);
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 
-  private async send<T>(path: string, body: unknown): Promise<T> {
-    const response = await fetch(`${API_BASE}${path}`, {
+  private send(path: string, body: unknown, signal: AbortSignal): Promise<Response> {
+    return fetch(`${API_BASE}${path}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${this.token}`,
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(this.timeoutMs),
+      signal,
     });
-
-    if (!response.ok) {
-      const text = await response.text();
-      throw new Error(`ZenMoney API error ${response.status}: ${text}`);
-    }
-
-    return response.json() as Promise<T>;
   }
 
   async diff(req: DiffRequest): Promise<DiffResponse> {
@@ -205,4 +241,13 @@ export class ZenMoneyAPI {
   ): Promise<SuggestResponse[]> {
     return this.request<SuggestResponse[]>("/v8/suggest/", items);
   }
+}
+
+/** Retry-After is either a number of seconds or a date. */
+function retryAfterMs(response: Response): number | undefined {
+  const header = response.headers.get("retry-after");
+  if (!header) return undefined;
+  const seconds = Number(header);
+  const ms = Number.isNaN(seconds) ? Date.parse(header) - Date.now() : seconds * 1000;
+  return Number.isNaN(ms) ? undefined : Math.max(ms, 0);
 }
