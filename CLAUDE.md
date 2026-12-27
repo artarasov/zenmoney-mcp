@@ -17,4 +17,4 @@ Requires `ZENMONEY_TOKEN` env var (from https://zerro.app/token). Set in `.env`.
 - `src/index.ts` — entry point, server setup
 - `src/api.ts` — ZenMoney API client
 - `src/state.ts` — in-memory state after sync
-- `src/tools/` — MCP tool registrations (sync, accounts, categories, transactions, suggest)
+- `src/tools/` — MCP tool registrations (sync, accounts, categories, transactions, debts, suggest)

@@ -8,7 +8,7 @@ import type { ZenState } from "../state.js";
  * A YYYY-MM-DD string that is also a real calendar day. The format check
  * alone lets 2026-02-30 through to the API.
  */
-const isoDate = z
+export const isoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be in YYYY-MM-DD format")
   .refine(isCalendarDate, "Date must be a real calendar day");
@@ -964,7 +964,7 @@ function localDate(d: Date): string {
   return `${d.getFullYear()}-${month}-${day}`;
 }
 
-function toolError(text: string) {
+export function toolError(text: string) {
   return {
     content: [{ type: "text" as const, text }],
     isError: true,
@@ -1020,7 +1020,7 @@ function resolveTagStrict(
 }
 
 /** Like resolveTagStrict; an archived account loses a tie to an active one. */
-function resolveAccountStrict(
+export function resolveAccountStrict(
   state: ZenState,
   nameOrId: string,
   label = "Account"
@@ -1056,7 +1056,7 @@ function accountTitle(state: ZenState, id: string): string {
   return state.accounts.find((a) => a.id === id)?.title ?? id;
 }
 
-function currencyOf(state: ZenState, instrument: number): string {
+export function currencyOf(state: ZenState, instrument: number): string {
   return state.getInstrument(instrument)?.shortTitle ?? "";
 }
 
@@ -1116,7 +1116,7 @@ function formatProvenance(t: Transaction): string {
  * is not what we sent, so the tool does not report a change that was not
  * kept.
  */
-function serverVersionWarning(
+export function serverVersionWarning(
   state: ZenState,
   sent: Transaction,
   prefix = "\n\n"

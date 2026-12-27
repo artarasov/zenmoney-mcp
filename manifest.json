@@ -54,6 +54,8 @@
     { "name": "add_transfer", "description": "Transfer between accounts, including cross-currency." },
     { "name": "update_transaction", "description": "Change an existing transaction: category, amount, date, payee, comment or account." },
     { "name": "delete_transaction", "description": "Delete one or more transactions by id. Cannot be undone." },
+    { "name": "add_debt", "description": "Record money lent, borrowed or paid back." },
+    { "name": "list_debts", "description": "Show who owes you and whom you owe, per person and currency." },
     { "name": "suggest_category", "description": "Suggest a category for a given payee." }
   ]
 }
