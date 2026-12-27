@@ -11,6 +11,15 @@ import {
   type DiffResponse,
 } from "./api.js";
 
+const DEFAULT_SYNC_TTL_S = 30;
+
+/** ZENMONEY_SYNC_TTL in seconds, or the default when it is unset or not a usable number. */
+function syncTtlFromEnv(): number {
+  const value = process.env.ZENMONEY_SYNC_TTL?.trim();
+  const seconds = Number(value);
+  return (value && seconds >= 0 ? seconds : DEFAULT_SYNC_TTL_S) * 1000;
+}
+
 type WriteChanges = Pick<DiffRequest, "transaction" | "deletion">;
 
 export class ZenState {
@@ -31,13 +40,37 @@ export class ZenState {
   private deletedTransactions = new Map<string, Transaction>();
   private synced = false;
   private queue: Promise<unknown> = Promise.resolve();
+  private syncTtlMs: number;
+  /** When the state last caught up with the server, as Date.now() */
+  private caughtUpAt = 0;
+  /** Set when a write failed: the server may have saved it all the same */
+  private writeInDoubt = false;
+  private refreshing: Promise<unknown> | undefined;
 
-  constructor(api: ZenMoneyAPI) {
+  constructor(api: ZenMoneyAPI, syncTtlMs = syncTtlFromEnv()) {
     this.api = api;
+    this.syncTtlMs = syncTtlMs;
   }
 
   get isSynced(): boolean {
     return this.synced;
+  }
+
+  /** Milliseconds since the state last caught up with the server. */
+  get age(): number {
+    return Date.now() - this.caughtUpAt;
+  }
+
+  /**
+   * Sync unless the state is younger than the TTL. Calls that come while such
+   * a sync is running wait for it instead of starting their own.
+   */
+  async ensureFresh(): Promise<void> {
+    if (this.synced && !this.writeInDoubt && this.age < this.syncTtlMs) return;
+    this.refreshing ??= this.sync().finally(() => {
+      this.refreshing = undefined;
+    });
+    await this.refreshing;
   }
 
   async sync(forceFull = false): Promise<DiffResponse> {
@@ -84,10 +117,25 @@ export class ZenState {
     beforeApply?: () => void
   ): Promise<DiffResponse> {
     return this.serialize(async () => {
-      const resp = await this.api.diff({
+      // An earlier write in the queue may have been saved without us knowing:
+      // catch up first, or old copies would overwrite it
+      if (this.writeInDoubt) {
+        this.applyDiff(
+          await this.api.diff({
+            currentClientTimestamp: Math.floor(Date.now() / 1000),
+            serverTimestamp: this.serverTimestamp,
+          })
+        );
+      }
+
+      const request = {
         currentClientTimestamp: Math.floor(Date.now() / 1000),
         serverTimestamp: this.serverTimestamp,
         ...(typeof changes === "function" ? changes() : changes),
+      };
+      const resp = await this.api.diff(request).catch((error) => {
+        this.writeInDoubt = true;
+        throw error;
       });
       beforeApply?.();
       this.applyDiff(resp);
@@ -133,6 +181,8 @@ export class ZenState {
    */
   private applyDiff(resp: DiffResponse): void {
     this.serverTimestamp = resp.serverTimestamp;
+    this.caughtUpAt = Date.now();
+    this.writeInDoubt = false;
     this.mergeEntities("instruments", resp.instrument, (e) => e.id);
     this.mergeEntities("accounts", resp.account, (e) => e.id);
     this.mergeEntities("tags", resp.tag, (e) => e.id);
