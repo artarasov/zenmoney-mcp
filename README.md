@@ -10,7 +10,7 @@ MCP server for [ZenMoney](https://zenmoney.ru) — access your personal finance 
 | `list_accounts` | List wallets, cards, and cash accounts |
 | `list_categories` | List expense/income categories with hierarchy |
 | `list_merchants` | List known merchants/payees |
-| `list_transactions` | List and filter recent transactions |
+| `list_transactions` | List transactions and filter them by date, account, category (with its subcategories), text, type, amount or hold status |
 | `add_expense` | Add an expense transaction |
 | `add_income` | Add an income transaction |
 | `add_transfer` | Transfer money between accounts (including cross-currency) |
@@ -100,7 +100,7 @@ Once configured, start a conversation and ask your AI client to:
 
 1. **Sync first** — "Sync my ZenMoney data"
 2. **Browse** — "Show me my accounts", "List my categories"
-3. **Query** — "Show expenses for the last 7 days", "List transactions from January 1–31", "How much did I spend on groceries?"
+3. **Query** — "Show expenses for the last 7 days", "List transactions from January 1–31", "How much did I spend on groceries?", "Find taxi rides over 1000", "Which expenses have no category?"
 4. **Add transactions** — "Add a 500 RUB expense for coffee today"
 5. **Transfer** — "Transfer 1000 USD from Checking to Euro Card, received 920 EUR"
 6. **Fix mistakes** — "Recategorize yesterday's Amazon expense to Household", "Change the comment on that 500 RUB coffee", "Delete the duplicate taxi ride from Monday"

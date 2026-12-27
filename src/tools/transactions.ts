@@ -436,7 +436,41 @@ export function registerTransactionTools(
       category: z
         .string()
         .optional()
-        .describe("Filter by category name or UUID"),
+        .describe("Filter by category name or UUID, its subcategories included"),
+      include_subcategories: z
+        .boolean()
+        .optional()
+        .default(true)
+        .describe("Set to false to match only the category itself, without its subcategories"),
+      query: z
+        .string()
+        .optional()
+        .describe("Text to find in the payee, comment or merchant name, case-insensitive"),
+      type: z
+        .enum(["expense", "income", "transfer"])
+        .optional()
+        .describe("Only expenses, only income or only transfers"),
+      min_amount: z
+        .number()
+        .nonnegative()
+        .optional()
+        .describe(
+          "Smallest amount to include, in the account's currency. A transfer is compared by the amount sent, or by the amount received when account is its destination."
+        ),
+      max_amount: z
+        .number()
+        .nonnegative()
+        .optional()
+        .describe("Largest amount to include, compared like min_amount"),
+      uncategorized: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe("Only transactions without a category. Transfers are left out: they normally have none."),
+      hold: z
+        .boolean()
+        .optional()
+        .describe("true for only card holds the bank has not settled yet, false for only settled transactions"),
       limit: z
         .number()
         .int()
@@ -444,6 +478,13 @@ export function registerTransactionTools(
         .optional()
         .default(50)
         .describe("Max number of transactions to return (default 50)"),
+      offset: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .default(0)
+        .describe("Number of matching transactions to skip, to page through a long list"),
       show_provenance: z
         .boolean()
         .optional()
@@ -459,7 +500,24 @@ export function registerTransactionTools(
           "Also list transactions deleted on the server, marked [DELETED]. Useful when a balance does not add up or to check whether a duplicate was already removed."
         ),
     },
-    async ({ days, start_date, end_date, account, category, limit, show_provenance, show_deleted }) => {
+    async ({
+      days,
+      start_date,
+      end_date,
+      account,
+      category,
+      include_subcategories,
+      query,
+      type,
+      min_amount,
+      max_amount,
+      uncategorized,
+      hold,
+      limit,
+      offset,
+      show_provenance,
+      show_deleted,
+    }) => {
       if (!state.isSynced) {
         return {
           content: [
@@ -470,6 +528,10 @@ export function registerTransactionTools(
           ],
           isError: true,
         };
+      }
+
+      if (min_amount !== undefined && max_amount !== undefined && min_amount > max_amount) {
+        return toolError(`min_amount (${min_amount}) must not be greater than max_amount (${max_amount}).`);
       }
 
       let lowerBound: string;
@@ -507,9 +569,9 @@ export function registerTransactionTools(
       // A deleted transaction can point at an account or category that is
       // gone too, so an id that only the listed transactions still carry
       // is accepted as a filter
+      let accId: string | undefined;
       if (account) {
         const match = resolveAccountStrict(state, account);
-        let accId: string;
         if ("account" in match) accId = match.account.id;
         else if (pool.some((t) => t.incomeAccount === account || t.outcomeAccount === account))
           accId = account;
@@ -525,9 +587,46 @@ export function registerTransactionTools(
         if ("tag" in match) tagId = match.tag.id;
         else if (pool.some((t) => t.tag?.includes(category))) tagId = category;
         else return toolError(match.error);
-        filtered = filtered.filter(
-          (t) => t.tag && t.tag.includes(tagId)
+        const tagIds = include_subcategories
+          ? withSubcategories(state, tagId)
+          : new Set([tagId]);
+        filtered = filtered.filter((t) => t.tag?.some((id) => tagIds.has(id)));
+      }
+
+      const needle = query?.trim().toLowerCase();
+      if (needle) {
+        const merchants = new Map(state.merchants.map((m) => [m.id, m.title]));
+        filtered = filtered.filter((t) =>
+          [t.payee, t.comment, t.merchant && merchants.get(t.merchant)].some(
+            (text) => text?.toLowerCase().includes(needle)
+          )
         );
+      }
+
+      if (type) {
+        filtered = filtered.filter((t) => transactionType(t) === type);
+      }
+
+      if (min_amount !== undefined || max_amount !== undefined) {
+        filtered = filtered.filter((t) => {
+          const amount =
+            transactionType(t) === "transfer"
+              ? t.incomeAccount === accId
+                ? t.income
+                : t.outcome
+              : Math.max(t.income, t.outcome);
+          return amount >= (min_amount ?? 0) && amount <= (max_amount ?? Infinity);
+        });
+      }
+
+      if (uncategorized) {
+        filtered = filtered.filter(
+          (t) => !t.tag?.length && transactionType(t) !== "transfer"
+        );
+      }
+
+      if (hold !== undefined) {
+        filtered = filtered.filter((t) => Boolean(t.hold) === hold);
       }
 
       // Newest first; within a day, the most recently created first, so the
@@ -539,17 +638,24 @@ export function registerTransactionTools(
           a.id.localeCompare(b.id)
       );
       const total = filtered.length;
-      filtered = filtered.slice(0, limit);
+      if (offset > 0 && offset >= total && total > 0) {
+        return toolError(`Nothing at offset ${offset}: only ${total} transactions match.`);
+      }
+      filtered = filtered.slice(offset, offset + limit);
 
       const lines = filtered.map((t) =>
         show_provenance
           ? `${formatTransactionLine(state, t)}\n    ${formatProvenance(t)}`
           : formatTransactionLine(state, t)
       );
-      const count =
-        total > lines.length
-          ? `${lines.length} of ${total}, raise limit to see the rest`
-          : `${lines.length}`;
+      const last = offset + lines.length;
+      let count = `${lines.length}`;
+      if (offset > 0) {
+        count = `${offset + 1}-${last} of ${total}`;
+        if (last < total) count += `, next offset: ${last}`;
+      } else if (last < total) {
+        count = `${lines.length} of ${total}, raise limit to see the rest`;
+      }
 
       return {
         content: [
@@ -1060,28 +1166,41 @@ function currencyOf(state: ZenState, instrument: number): string {
   return state.getInstrument(instrument)?.shortTitle ?? "";
 }
 
-function formatTransactionLine(state: ZenState, t: Transaction): string {
-  const isExpense = t.outcome > 0 && t.income === 0;
-  const isIncome = t.income > 0 && t.outcome === 0;
-  const isTransfer = t.incomeAccount !== t.outcomeAccount;
+function transactionType(t: Transaction): "expense" | "income" | "transfer" | "other" {
+  if (t.incomeAccount !== t.outcomeAccount) return "transfer";
+  if (t.outcome > 0 && t.income === 0) return "expense";
+  if (t.income > 0 && t.outcome === 0) return "income";
+  return "other";
+}
 
-  let type = "other";
+/** The category's id and the ids of everything nested under it. */
+function withSubcategories(state: ZenState, tagId: string): Set<string> {
+  const ids = new Set([tagId]);
+  // Iterating a Set also visits what is added on the way, so this goes all
+  // the way down and still ends if the data has a loop
+  for (const id of ids) {
+    for (const tag of state.tags) {
+      if (tag.parent === id) ids.add(tag.id);
+    }
+  }
+  return ids;
+}
+
+function formatTransactionLine(state: ZenState, t: Transaction): string {
+  const type = transactionType(t);
   let amountStr = "";
 
-  if (isTransfer) {
+  if (type === "transfer") {
     const from = accountTitle(state, t.outcomeAccount);
     const to = accountTitle(state, t.incomeAccount);
-    type = "transfer";
     if (t.outcomeInstrument !== t.incomeInstrument || t.outcome !== t.income) {
       amountStr = `${t.outcome} ${currencyOf(state, t.outcomeInstrument)} → ${t.income} ${currencyOf(state, t.incomeInstrument)} (${from} → ${to})`;
     } else {
       amountStr = `${t.outcome} (${from} → ${to})`;
     }
-  } else if (isExpense) {
-    type = "expense";
+  } else if (type === "expense") {
     amountStr = `-${t.outcome} ${currencyOf(state, t.outcomeInstrument)}`;
-  } else if (isIncome) {
-    type = "income";
+  } else if (type === "income") {
     amountStr = `+${t.income} ${currencyOf(state, t.incomeInstrument)}`;
   }
 

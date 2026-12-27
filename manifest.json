@@ -48,7 +48,7 @@
     { "name": "list_accounts", "description": "List wallets, cards, and cash accounts." },
     { "name": "list_categories", "description": "List expense/income categories with hierarchy." },
     { "name": "list_merchants", "description": "List known merchants/payees." },
-    { "name": "list_transactions", "description": "List and filter transactions (supports arbitrary date ranges)." },
+    { "name": "list_transactions", "description": "List transactions, filtered by date, account, category, text, type, amount or hold status." },
     { "name": "add_expense", "description": "Add an expense transaction." },
     { "name": "add_income", "description": "Add an income transaction." },
     { "name": "add_transfer", "description": "Transfer between accounts, including cross-currency." },
