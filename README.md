@@ -107,6 +107,13 @@ Once configured, start a conversation and ask your AI client to:
 
 `list_transactions` prints each transaction's id, and `update_transaction` and `delete_transaction` take one id or a list of them — so a whole batch can be recategorized or removed in a single call. ZenMoney does not restore deleted transactions, so a deleted one can only be added back as a new transaction.
 
+## Configuration
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `ZENMONEY_TOKEN` | — | API token, required |
+| `ZENMONEY_TIMEOUT_MS` | `60000` | How long one API request may take, in milliseconds. Raise it if the first sync of a long history times out, together with the tool timeout of your MCP client if that is shorter |
+
 ## Contributing
 
 PRs welcome! Feel free to open issues for bugs or feature requests.

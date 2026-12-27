@@ -7,6 +7,13 @@ const API_BASE = "https://api.zenmoney.ru";
  */
 const DEFAULT_TIMEOUT_MS = 60_000;
 
+/** ZENMONEY_TIMEOUT_MS, or the default when it is unset or not a usable number. */
+function timeoutFromEnv(): number {
+  const value = Number(process.env.ZENMONEY_TIMEOUT_MS);
+  // Above 2^31-1 Node's timers overflow and fire at once
+  return Number.isInteger(value) && value > 0 && value <= 2 ** 31 - 1 ? value : DEFAULT_TIMEOUT_MS;
+}
+
 export interface DiffRequest {
   currentClientTimestamp: number;
   serverTimestamp: number;
@@ -159,7 +166,7 @@ export class ZenMoneyAPI {
   private token: string;
   private timeoutMs: number;
 
-  constructor(token: string, timeoutMs = DEFAULT_TIMEOUT_MS) {
+  constructor(token: string, timeoutMs = timeoutFromEnv()) {
     this.token = token;
     this.timeoutMs = timeoutMs;
   }
