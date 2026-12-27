@@ -12,6 +12,8 @@ import {
   SAVINGS,
   EURO_CARD,
   FOOD,
+  RESTAURANTS,
+  SALARY,
 } from "./fixtures.js";
 import { getTextContent } from "./helpers.js";
 
@@ -1006,6 +1008,95 @@ describe("list_transactions", () => {
       expect(text).toContain("tx-edge");
       expect(text).not.toContain("tx-outside");
     });
+  });
+});
+
+describe("list_transactions filters", () => {
+  const BAKERY: Tag = { ...FOOD, id: "tag-bakery", title: "Bakery", parent: "tag-restaurants" };
+  const txs = [
+    makeTransaction({ id: "tx-food", outcome: 10, tag: ["tag-food"], payee: "Grocery Store", created: 7 }),
+    makeTransaction({ id: "tx-restaurant", outcome: 20, tag: ["tag-restaurants"], merchant: "merchant-cafe", created: 6 }),
+    makeTransaction({ id: "tx-bakery", outcome: 30, tag: ["tag-bakery"], comment: "Birthday cake", created: 5 }),
+    makeTransaction({ id: "tx-salary", income: 3000, tag: ["tag-salary"], created: 4 }),
+    makeTransaction({ id: "tx-bare", outcome: 40, tag: null, hold: true, created: 3 }),
+    makeTransaction({ id: "tx-empty-tags", outcome: 50, tag: [], hold: false, created: 2 }),
+    makeTransaction({
+      id: "tx-transfer",
+      outcome: 100,
+      income: 92,
+      incomeAccount: "acc-euro",
+      incomeInstrument: 2,
+      created: 1,
+    }),
+  ];
+
+  beforeEach(async () => {
+    await setup({
+      transactions: txs,
+      tags: [FOOD, RESTAURANTS, SALARY, BAKERY],
+    });
+  });
+
+  async function list(args: Record<string, unknown>) {
+    const result = await callTool("list_transactions", {
+      start_date: "2026-03-20",
+      end_date: "2026-03-20",
+      ...args,
+    });
+    const text = getTextContent(result);
+    return {
+      text,
+      isError: result.isError,
+      ids: Array.from(text.matchAll(/id: (tx-\S+)/g), (m) => m[1]),
+    };
+  }
+
+  it.each([
+    ["nothing", {}, txs.map((t) => t.id)],
+    ["a category with everything under it", { category: "Food" }, ["tx-food", "tx-restaurant", "tx-bakery"]],
+    ["a category alone", { category: "Food", include_subcategories: false }, ["tx-food"]],
+    ["payee text", { query: "GROCERY" }, ["tx-food"]],
+    ["comment text", { query: "cake" }, ["tx-bakery"]],
+    ["merchant text", { query: "corner" }, ["tx-restaurant"]],
+    ["blank text", { query: " " }, txs.map((t) => t.id)],
+    ["expenses", { type: "expense" }, ["tx-food", "tx-restaurant", "tx-bakery", "tx-bare", "tx-empty-tags"]],
+    ["income", { type: "income" }, ["tx-salary"]],
+    ["transfers", { type: "transfer" }, ["tx-transfer"]],
+    ["an inclusive amount range", { min_amount: 20, max_amount: 40 }, ["tx-restaurant", "tx-bakery", "tx-bare"]],
+    ["the amount a transfer sent", { min_amount: 95, max_amount: 100 }, ["tx-transfer"]],
+    ["the amount a transfer delivered to the account", { account: "Euro Card", max_amount: 92 }, ["tx-transfer"]],
+    ["no category", { uncategorized: true }, ["tx-bare", "tx-empty-tags"]],
+    ["holds", { hold: true }, ["tx-bare"]],
+    ["settled", { hold: false }, txs.map((t) => t.id).filter((id) => id !== "tx-bare")],
+    ["several filters at once", { category: "Food", type: "expense", min_amount: 15, query: "cake" }, ["tx-bakery"]],
+  ])("should filter by %s", async (_name, args, expected) => {
+    expect((await list(args)).ids).toEqual(expected);
+  });
+
+  it("should reject min_amount above max_amount", async () => {
+    const { isError, text } = await list({ min_amount: 10, max_amount: 5 });
+    expect(isError).toBe(true);
+    expect(text).toContain("min_amount (10) must not be greater than max_amount (5)");
+  });
+
+  it("should page with limit and offset", async () => {
+    const first = await list({ limit: 3 });
+    expect(first.ids).toEqual(["tx-food", "tx-restaurant", "tx-bakery"]);
+    expect(first.text).toContain("Transactions (3 of 7, raise limit to see the rest)");
+
+    const second = await list({ limit: 3, offset: 3 });
+    expect(second.ids).toEqual(["tx-salary", "tx-bare", "tx-empty-tags"]);
+    expect(second.text).toContain("Transactions (4-6 of 7, next offset: 6)");
+
+    const last = await list({ limit: 3, offset: 6 });
+    expect(last.ids).toEqual(["tx-transfer"]);
+    expect(last.text).toContain("Transactions (7-7 of 7)");
+  });
+
+  it("should say so when offset is past the end", async () => {
+    const { isError, text } = await list({ offset: 7 });
+    expect(isError).toBe(true);
+    expect(text).toContain("Nothing at offset 7: only 7 transactions match");
   });
 });
 
