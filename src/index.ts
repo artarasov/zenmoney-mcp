@@ -24,7 +24,7 @@ const state = new ZenState(api);
 
 const server = new McpServer({
   name: "zenmoney-mcp",
-  version: "0.4.1",
+  version: "0.5.0",
 });
 
 registerSyncTools(server, state);
