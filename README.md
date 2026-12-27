@@ -18,6 +18,8 @@ MCP server for [ZenMoney](https://zenmoney.ru) — access your personal finance 
 | `delete_transaction` | Delete one or more transactions by id (cannot be undone, requires `confirm: true`) |
 | `suggest_category` | Get auto-suggested category for a payee |
 
+If ZenMoney is briefly unavailable (429, 502–504 or a dropped connection), a request is repeated up to two times before the tool reports an error. Repeating is safe: a transaction keeps its id, so it is not added twice.
+
 ## Prerequisites
 
 - Node.js >= 20
