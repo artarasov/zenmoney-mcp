@@ -414,7 +414,7 @@ export function registerTransactionTools(
 
   server.tool(
     "list_transactions",
-    "List transactions. By default returns the last 30 days; pass start_date/end_date for an arbitrary period (e.g. Jan 1–31). Sync must be done first.",
+    "List transactions. By default returns the last 30 days; pass start_date/end_date for an arbitrary period (e.g. Jan 1–31).",
     {
       days: z
         .number()
@@ -567,7 +567,7 @@ export function registerTransactionTools(
 
   server.tool(
     "update_transaction",
-    "Change an existing transaction: its category, amount, date, payee, comment or account. Only the fields you pass are touched. Pass a single id or a list of ids to apply the same change to several transactions at once (handy for recategorizing). Ids come from list_transactions. Sync must be done first.",
+    "Change an existing transaction: its category, amount, date, payee, comment or account. Only the fields you pass are touched. Pass a single id or a list of ids to apply the same change to several transactions at once (handy for recategorizing). Ids come from list_transactions.",
     {
       id: z
         .union([z.string(), z.array(z.string())])
@@ -858,7 +858,7 @@ export function registerTransactionTools(
 
   server.tool(
     "delete_transaction",
-    "Delete one or more transactions by id. This cannot be undone: ZenMoney does not let a deleted transaction be restored, so putting an operation back means adding it again as a new transaction. Ids come from list_transactions. Sync must be done first.",
+    "Delete one or more transactions by id. This cannot be undone: ZenMoney does not let a deleted transaction be restored, so putting an operation back means adding it again as a new transaction. Ids come from list_transactions.",
     {
       id: z
         .union([z.string(), z.array(z.string())])

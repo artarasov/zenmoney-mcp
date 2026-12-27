@@ -6,7 +6,7 @@ MCP server for [ZenMoney](https://zenmoney.ru) — access your personal finance 
 
 | Tool | Description |
 |------|-------------|
-| `sync_data` | Sync data with ZenMoney (run first) |
+| `sync_data` | Sync data with ZenMoney now. The other tools do it themselves when the data is older than 30 seconds; set `ZENMONEY_SYNC_TTL` to change that |
 | `list_accounts` | List wallets, cards, and cash accounts |
 | `list_categories` | List expense/income categories with hierarchy |
 | `list_merchants` | List known merchants/payees |
@@ -98,7 +98,7 @@ cp .env.example .env  # add your token
 
 Once configured, start a conversation and ask your AI client to:
 
-1. **Sync first** — "Sync my ZenMoney data"
+1. **Start with anything** — data syncs by itself; say "Sync my ZenMoney data" to pick up a change made a moment ago
 2. **Browse** — "Show me my accounts", "List my categories"
 3. **Query** — "Show expenses for the last 7 days", "List transactions from January 1–31", "How much did I spend on groceries?"
 4. **Add transactions** — "Add a 500 RUB expense for coffee today"

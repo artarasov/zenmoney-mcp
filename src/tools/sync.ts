@@ -5,7 +5,7 @@ import type { ZenState } from "../state.js";
 export function registerSyncTools(server: McpServer, state: ZenState) {
   server.tool(
     "sync_data",
-    "Sync data with ZenMoney. Run this first before using other tools. Use force_full=true to re-download everything.",
+    "Sync data with ZenMoney now. The other tools sync by themselves when their data is old, so this is only needed to pick up a change made a moment ago. Use force_full=true to re-download everything.",
     {
       force_full: z
         .boolean()

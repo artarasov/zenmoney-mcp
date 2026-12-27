@@ -4,7 +4,7 @@ import type { ZenState } from "../state.js";
 export function registerCategoryTools(server: McpServer, state: ZenState) {
   server.tool(
     "list_categories",
-    "List all expense/income categories (tags) with their hierarchy. Sync must be done first.",
+    "List all expense/income categories (tags) with their hierarchy.",
     {},
     async () => {
       if (!state.isSynced) {
@@ -50,7 +50,7 @@ export function registerCategoryTools(server: McpServer, state: ZenState) {
 
   server.tool(
     "list_merchants",
-    "List known merchants/payees. Sync must be done first.",
+    "List known merchants/payees.",
     {},
     async () => {
       if (!state.isSynced) {

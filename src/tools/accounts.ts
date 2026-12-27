@@ -5,7 +5,7 @@ import type { ZenState } from "../state.js";
 export function registerAccountTools(server: McpServer, state: ZenState) {
   server.tool(
     "list_accounts",
-    "List all user accounts (wallets, cards, cash). Sync must be done first.",
+    "List all user accounts (wallets, cards, cash).",
     {
       include_archived: z
         .boolean()

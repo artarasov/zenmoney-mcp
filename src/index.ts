@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ZenMoneyAPI } from "./api.js";
 import { ZenState } from "./state.js";
+import { syncBeforeEachTool } from "./tools/fresh.js";
 import { registerSyncTools } from "./tools/sync.js";
 import { registerAccountTools } from "./tools/accounts.js";
 import { registerCategoryTools } from "./tools/categories.js";
@@ -27,6 +28,7 @@ const server = new McpServer({
   version: "0.5.0",
 });
 
+syncBeforeEachTool(server, state);
 registerSyncTools(server, state);
 registerAccountTools(server, state);
 registerCategoryTools(server, state);
