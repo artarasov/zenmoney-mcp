@@ -19,7 +19,7 @@ MCP server for [ZenMoney](https://zenmoney.ru) — access your personal finance 
 
 ## Prerequisites
 
-- Node.js >= 18
+- Node.js >= 20
 - A [ZenMoney](https://zenmoney.ru) account
 - API token from [zerro.app/token](https://zerro.app/token)
 
