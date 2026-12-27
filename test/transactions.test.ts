@@ -714,6 +714,75 @@ describe("list_transactions", () => {
     expect(getTextContent(result)).toContain("id: tx-expense");
   });
 
+  it("should mark transactions on hold", async () => {
+    await setup({
+      transactions: [
+        makeTransaction({ id: "tx-held", outcome: 10, hold: true, date: "2026-03-20" }),
+        makeTransaction({ id: "tx-settled", outcome: 20, hold: false, date: "2026-03-20" }),
+      ],
+    });
+
+    const result = await callTool("list_transactions", { start_date: "2026-03-01", end_date: "2026-03-31" });
+    const lines = getTextContent(result).split("\n");
+    expect(lines.find((l) => l.includes("tx-held"))).toContain("[HOLD]");
+    expect(lines.find((l) => l.includes("tx-settled"))).not.toContain("[HOLD]");
+  });
+
+  it("should print creation time and bank ids with show_provenance", async () => {
+    await setup({
+      transactions: [
+        makeTransaction({
+          id: "tx-imported",
+          outcome: 10,
+          created: 1773964800,
+          outcomeBankID: "bank-op-42",
+          date: "2026-03-20",
+        }),
+      ],
+    });
+
+    const plain = getTextContent(
+      await callTool("list_transactions", { start_date: "2026-03-01", end_date: "2026-03-31" })
+    );
+    expect(plain).not.toContain("bank-op-42");
+
+    const text = getTextContent(
+      await callTool("list_transactions", {
+        start_date: "2026-03-01",
+        end_date: "2026-03-31",
+        show_provenance: true,
+      })
+    );
+    expect(text).toContain("created: 2026-03-20T00:00:00Z, outcome bankID: bank-op-42");
+    expect(text).not.toContain("income bankID");
+  });
+
+  it("should list a transaction without a usable creation time", async () => {
+    await setup({
+      transactions: [
+        makeTransaction({
+          id: "tx-undated",
+          outcome: 10,
+          created: undefined as unknown as number,
+          outcomeBankID: "bank-op-43",
+          date: "2026-03-20",
+        }),
+        makeTransaction({ id: "tx-dated", outcome: 20, created: 1773964800, date: "2026-03-20" }),
+      ],
+    });
+
+    const result = await callTool("list_transactions", {
+      start_date: "2026-03-01",
+      end_date: "2026-03-31",
+      show_provenance: true,
+    });
+
+    expect(result.isError).toBeFalsy();
+    const text = getTextContent(result);
+    expect(text).toContain("created: unknown, outcome bankID: bank-op-43");
+    expect(text).toContain("created: 2026-03-20T00:00:00Z");
+  });
+
   it("should show empty message when no transactions match", async () => {
     await setup({ transactions: [] });
     const result = await callTool("list_transactions", { start_date: "2026-03-01", end_date: "2026-03-31" });
