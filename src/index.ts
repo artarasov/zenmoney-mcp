@@ -8,6 +8,7 @@ import { registerSyncTools } from "./tools/sync.js";
 import { registerAccountTools } from "./tools/accounts.js";
 import { registerCategoryTools } from "./tools/categories.js";
 import { registerTransactionTools } from "./tools/transactions.js";
+import { registerDebtTools } from "./tools/debts.js";
 import { registerSuggestTools } from "./tools/suggest.js";
 
 const token = process.env.ZENMONEY_TOKEN;
@@ -31,6 +32,7 @@ registerSyncTools(server, state);
 registerAccountTools(server, state);
 registerCategoryTools(server, state);
 registerTransactionTools(server, api, state);
+registerDebtTools(server, state);
 registerSuggestTools(server, api, state);
 
 async function main() {
