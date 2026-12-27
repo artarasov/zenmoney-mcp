@@ -20,6 +20,8 @@ async function answerWith(listener: RequestListener) {
 
 afterEach(async () => {
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
 });
@@ -43,6 +45,28 @@ describe("ZenMoneyAPI timeout", () => {
       "did not answer within"
     );
   });
+
+  it("should take the timeout from ZENMONEY_TIMEOUT_MS", async () => {
+    vi.stubEnv("ZENMONEY_TIMEOUT_MS", "100");
+    await answerWith(() => {});
+
+    await expect(new ZenMoneyAPI("token").diff(REQUEST)).rejects.toThrow(
+      "did not answer within 0.1 s"
+    );
+  });
+
+  it.each(["", "abc", "0", "-5", "1.5", "2147483648"])(
+    "should use the default when ZENMONEY_TIMEOUT_MS is %j",
+    async (value) => {
+      vi.stubEnv("ZENMONEY_TIMEOUT_MS", value);
+      const timeout = vi.spyOn(AbortSignal, "timeout");
+      await answerWith((_req, res) => res.end('{"serverTimestamp":2}'));
+
+      await new ZenMoneyAPI("token").diff(REQUEST);
+
+      expect(timeout).toHaveBeenCalledWith(60_000);
+    }
+  );
 
   it("should return an answer that arrives in time", async () => {
     await answerWith((_req, res) => res.end('{"serverTimestamp":2}'));
