@@ -445,8 +445,15 @@ export function registerTransactionTools(
         .describe(
           "Add a line under each transaction with when it was created and the bank import ids (bankID). Useful to tell a bank import that came in twice from two real operations."
         ),
+      show_deleted: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe(
+          "Also list transactions deleted on the server, marked [DELETED]. Useful when a balance does not add up or to check whether a duplicate was already removed."
+        ),
     },
-    async ({ days, start_date, end_date, account, category, limit, show_provenance }) => {
+    async ({ days, start_date, end_date, account, category, limit, show_provenance, show_deleted }) => {
       if (!state.isSynced) {
         return {
           content: [
@@ -483,14 +490,24 @@ export function registerTransactionTools(
         upperBound = localDate(new Date());
       }
 
-      let filtered = state.transactions.filter(
+      const pool = show_deleted
+        ? [...state.transactions, ...state.getDeletedTransactions()]
+        : state.transactions;
+
+      let filtered = pool.filter(
         (t) => t.date >= lowerBound && t.date <= upperBound
       );
 
+      // A deleted transaction can point at an account or category that is
+      // gone too, so an id that only the listed transactions still carry
+      // is accepted as a filter
       if (account) {
         const match = resolveAccountStrict(state, account);
-        if ("error" in match) return toolError(match.error);
-        const accId = match.account.id;
+        let accId: string;
+        if ("account" in match) accId = match.account.id;
+        else if (pool.some((t) => t.incomeAccount === account || t.outcomeAccount === account))
+          accId = account;
+        else return toolError(match.error);
         filtered = filtered.filter(
           (t) => t.incomeAccount === accId || t.outcomeAccount === accId
         );
@@ -498,8 +515,10 @@ export function registerTransactionTools(
 
       if (category) {
         const match = resolveTagStrict(state, category);
-        if ("error" in match) return toolError(match.error);
-        const tagId = match.tag.id;
+        let tagId: string;
+        if ("tag" in match) tagId = match.tag.id;
+        else if (pool.some((t) => t.tag?.includes(category))) tagId = category;
+        else return toolError(match.error);
         filtered = filtered.filter(
           (t) => t.tag && t.tag.includes(tagId)
         );
@@ -1064,8 +1083,9 @@ function formatTransactionLine(state: ZenState, t: Transaction): string {
   const commentStr = t.comment ? ` — "${t.comment}"` : "";
   // A hold is a card authorization the bank has not settled yet
   const holdStr = t.hold ? " [HOLD]" : "";
+  const deletedStr = t.deleted ? " [DELETED]" : "";
 
-  return `${t.date} | ${type.padEnd(8)} | ${amountStr.padEnd(20)} | ${cats.padEnd(15)} | ${payeeStr}${commentStr}${holdStr} | id: ${t.id}`;
+  return `${t.date} | ${type.padEnd(8)} | ${amountStr.padEnd(20)} | ${cats.padEnd(15)} | ${payeeStr}${commentStr}${holdStr}${deletedStr} | id: ${t.id}`;
 }
 
 function formatProvenance(t: Transaction): string {
