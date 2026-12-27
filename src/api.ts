@@ -1,5 +1,12 @@
 const API_BASE = "https://api.zenmoney.ru";
 
+/**
+ * Covers the whole exchange, body included. A first sync downloads the full
+ * history, hence generous; the point is that a hung request must end, because
+ * the calls queued behind it wait.
+ */
+const DEFAULT_TIMEOUT_MS = 60_000;
+
 export interface DiffRequest {
   currentClientTimestamp: number;
   serverTimestamp: number;
@@ -150,12 +157,27 @@ export interface SuggestResponse {
 
 export class ZenMoneyAPI {
   private token: string;
+  private timeoutMs: number;
 
-  constructor(token: string) {
+  constructor(token: string, timeoutMs = DEFAULT_TIMEOUT_MS) {
     this.token = token;
+    this.timeoutMs = timeoutMs;
   }
 
   private async request<T>(path: string, body: unknown): Promise<T> {
+    try {
+      return await this.send<T>(path, body);
+    } catch (error) {
+      if (error instanceof Error && error.name === "TimeoutError") {
+        throw new Error(
+          `ZenMoney API did not answer within ${this.timeoutMs / 1000} s. If this was a change, it may still have been saved: run sync_data and check before repeating it.`
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async send<T>(path: string, body: unknown): Promise<T> {
     const response = await fetch(`${API_BASE}${path}`, {
       method: "POST",
       headers: {
@@ -163,6 +185,7 @@ export class ZenMoneyAPI {
         Authorization: `Bearer ${this.token}`,
       },
       body: JSON.stringify(body),
+      signal: AbortSignal.timeout(this.timeoutMs),
     });
 
     if (!response.ok) {
